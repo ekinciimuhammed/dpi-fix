@@ -87,10 +87,19 @@ finale() {
 
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
 wait_port() { local i; for i in $(seq 1 30); do port_open && return 0; sleep 0.3; done; return 1; }
-stop_ciadpi() { pkill -u "$(id -u)" -x ciadpi 2>/dev/null || true; sleep 0.5; }
+# Sadece BİZİM kurduğumuz ciadpi'yi durdur (yolu $BIN olan). Başka bir ciadpi'ye,
+# başka programlara ve servislere dokunma.
+stop_ciadpi() {
+  local re
+  re="^$(printf '%s' "$BIN" | sed 's/[][\.*^$()+?{}|]/\\&/g')( |$)"
+  pkill -u "$(id -u)" -f "$re" 2>/dev/null || true
+  sleep 0.5
+}
 
-# Kendi servisimizi düzgünce durdur; yoksa systemd/launchd hemen yeniden başlatır
-# ve port boşalmamış gibi görünür.
+# Kendi servisimizi (dpi-fix.service / com.dpifix.ciadpi) düzgünce durdur; yoksa
+# systemd/launchd hemen yeniden başlatır ve port boşalmamış gibi görünür.
+# Portu başka bir program/servis kullanıyorsa ona dokunulmaz; pick_port sıradaki
+# boş portu seçer.
 stop_service() {
   if [ "$OS" = Darwin ]; then
     launchctl bootout "gui/$(id -u)" "$MAC_PLIST" 2>/dev/null || true

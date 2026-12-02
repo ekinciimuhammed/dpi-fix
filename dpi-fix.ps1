@@ -115,8 +115,12 @@ function Select-Port {
   throw "$start-$($start + $PortTries - 1) arası portların hepsi dolu. -Port <port> ile başka bir aralık dene."
 }
 
+# Sadece BİZİM kurduğumuz ciadpi.exe'yi durdur (yolu $Exe olan). Başka bir ciadpi'ye,
+# başka programlara ve servislere dokunma.
 function Stop-Ciadpi {
-  Get-Process -Name 'ciadpi*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-Process -Name 'ciadpi*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and ($_.Path -ieq $Exe) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
 }
 
