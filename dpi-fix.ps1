@@ -241,7 +241,7 @@ function Write-MenuItem([string]$Key, [string]$Color, [string]$Label, [string]$H
 function Show-Menu {
   Show-Banner
   Write-Host ''
-  Write-MenuItem '1' 'Green'    'Hız limitini kaldır'  '→ kurar, arka planda çalıştırır, sistemi ayarlar'
+  Write-MenuItem '1' 'Green'    'İnternetimi hızlandır' '→ kurar, arka planda çalıştırır, sistemi ayarlar'
   Write-MenuItem '2' 'Yellow'   'Orijinal haline dön'  '→ her şeyi kaldırır, yedeği geri yükler'
   Write-MenuItem '3' 'Cyan'     'Hız testi'            '→ proxysiz / proxyli karşılaştırma'
   Write-MenuItem '4' 'Cyan'     'Durum'                ''
@@ -289,7 +289,7 @@ function Invoke-Install {
   Invoke-SpeedTest
 
   Write-Host ''
-  Write-Host ' ✓ Hız limiti kaldırıldı. ' -ForegroundColor Green -NoNewline
+  Write-Host ' ✓ İnternetin hızlandı! ' -ForegroundColor Green -NoNewline
   Write-Host 'Tarayıcıyı yeniden başlat.  ' -NoNewline
   Write-Host 'Geri almak için: DPI-FIX.cmd → 2' -ForegroundColor DarkGray
   Show-Finale

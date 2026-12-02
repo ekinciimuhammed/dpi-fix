@@ -48,7 +48,7 @@ cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip
 > klasöre çıkar, **`DPI-FIX.cmd`**'ye çift tıkla.
 
 ```
-   1  Hız limitini kaldır     → kurar, arka planda çalıştırır, sistemi ayarlar
+   1  İnternetimi hızlandır   → kurar, arka planda çalıştırır, sistemi ayarlar
    2  Orijinal haline dön     → her şeyi kaldırır, yedeği geri yükler
    3  Hız testi               → proxysiz / proxyli karşılaştırma
    4  Durum
@@ -87,7 +87,7 @@ cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip
    YouTube        9.1  →      20.4 Mbit/s  ×2   █
    Genel        209.2  →     137.8 Mbit/s        █████████
 
- ✓ Hız limiti kaldırıldı. Tarayıcıyı yeniden başlat.
+ ✓ İnternetin hızlandı! Tarayıcıyı yeniden başlat.
 
   ╭──────────────────────────────────────╮
   │                                      │

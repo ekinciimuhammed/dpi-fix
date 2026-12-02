@@ -362,7 +362,7 @@ ask_backup() {
 menu() {
   banner
   printf '\n'
-  printf '   %s1%s  Hız limitini kaldır     %s→ kurar, arka planda çalıştırır, sistemi ayarlar%s\n' "$GRN$BO" "$R" "$DIM" "$R"
+  printf '   %s1%s  İnternetimi hızlandır   %s→ kurar, arka planda çalıştırır, sistemi ayarlar%s\n' "$GRN$BO" "$R" "$DIM" "$R"
   printf '   %s2%s  Orijinal haline dön     %s→ her şeyi kaldırır, yedeği geri yükler%s\n'        "$YLW$BO" "$R" "$DIM" "$R"
   printf '   %s3%s  Hız testi               %s→ proxysiz / proxyli karşılaştırma%s\n'             "$CYN$BO" "$R" "$DIM" "$R"
   printf '   %s4%s  Durum%s\n'                                                                       "$CYN$BO" "$R" "$R"
@@ -406,7 +406,7 @@ cmd_install() {
   step "Hız testi"
   cmd_test
 
-  printf '\n %s✓ Hız limiti kaldırıldı.%s Tarayıcıyı yeniden başlat.  %sGeri almak için: %s → 2%s\n' \
+  printf '\n %s✓ İnternetin hızlandı!%s Tarayıcıyı yeniden başlat.  %sGeri almak için: %s → 2%s\n' \
     "$GRN$BO" "$R" "$DIM" "$0" "$R"
   finale
 }
