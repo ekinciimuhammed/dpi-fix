@@ -195,6 +195,8 @@ powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 install -Strategy "--fake -
 - **Kapsam:** Sistem proxy ayarını dinleyen her şey (Chrome, Edge, Firefox, Safari,
   çoğu masaüstü uygulaması) dpi-fix'ten geçer. Bu ayarı yok sayan programlar
   (bazı oyunlar, terminal araçları) etkilenmez.
+- **Port:** Varsayılan `1080`. Doluysa sıradaki boş port (`1081`, `1082`…) otomatik
+  seçilir ve hatırlanır; hangisinin kullanıldığını `status` gösterir.
 - **Firefox:** *Ayarlar → Ağ Ayarları* bölümünde "Sistem proxy ayarlarını kullan"
   seçili olmalı (varsayılan budur).
 - **Windows Netflix uygulaması** (Microsoft Store) güvenlik gereği yerel proxy'ye

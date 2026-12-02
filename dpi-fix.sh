@@ -9,19 +9,28 @@
 #
 # Ayarlar ortam değişkeniyle değiştirilebilir:
 #   DPI_STRATEGY="--tlsrec 1+s"   DPI_PORT=1080   BYEDPI_VERSION=v0.17.3
+#   (Port doluysa sıradaki boş port otomatik seçilir ve kaydedilir.)
 #   ör: DPI_STRATEGY="--fake -1 --ttl 8" ./dpi-fix.sh install
 set -euo pipefail
 
 VERSION="${BYEDPI_VERSION:-v0.17.3}"
-PORT="${DPI_PORT:-1080}"
 STRATEGY="${DPI_STRATEGY:---tlsrec 1+s}"
 read -r -a STRAT <<<"$STRATEGY"
-ARGS=(-i 127.0.0.1 -p "$PORT" "${STRAT[@]}")
 
 BIN_DIR="$HOME/.local/bin"
 BIN="$BIN_DIR/ciadpi"
 CONF_DIR="$HOME/.config/dpi-fix"
 VER_FILE="$CONF_DIR/byedpi-version"
+PORT_FILE="$CONF_DIR/port"
+PORT_TRIES=20
+
+# Port: DPI_PORT > daha önce kaydedilen > 1080
+if [ -n "${DPI_PORT:-}" ]; then PORT="$DPI_PORT"
+elif [ -f "$PORT_FILE" ]; then PORT="$(cat "$PORT_FILE")"
+else PORT=1080; fi
+case "$PORT" in ''|*[!0-9]*) PORT=1080 ;; esac
+build_args() { ARGS=(-i 127.0.0.1 -p "$PORT" "${STRAT[@]}"); }
+build_args
 OS="$(uname -s)"
 TMPD="$(mktemp -d)"
 trap 'rm -rf "$TMPD"' EXIT
@@ -79,6 +88,34 @@ finale() {
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
 wait_port() { local i; for i in $(seq 1 30); do port_open && return 0; sleep 0.3; done; return 1; }
 stop_ciadpi() { pkill -u "$(id -u)" -x ciadpi 2>/dev/null || true; sleep 0.5; }
+
+# Kendi servisimizi düzgünce durdur; yoksa systemd/launchd hemen yeniden başlatır
+# ve port boşalmamış gibi görünür.
+stop_service() {
+  if [ "$OS" = Darwin ]; then
+    launchctl bootout "gui/$(id -u)" "$MAC_PLIST" 2>/dev/null || true
+  elif command -v systemctl >/dev/null 2>&1; then
+    systemctl --user stop dpi-fix.service 2>/dev/null || true
+  fi
+  stop_ciadpi
+}
+
+# Port doluysa birer artırarak sıradaki boş portu bul ve kaydet.
+pick_port() {
+  local start="$PORT" p
+  for p in $(seq "$start" $((start + PORT_TRIES - 1))); do
+    PORT="$p"
+    if ! port_open; then
+      if [ "$p" != "$start" ]; then
+        warn "Port $start dolu (başka bir program kullanıyor), $p kullanılacak"
+      fi
+      mkdir -p "$CONF_DIR"; printf '%s\n' "$PORT" >"$PORT_FILE"
+      build_args
+      return 0
+    fi
+  done
+  die "$start–$((start + PORT_TRIES - 1)) arası portların hepsi dolu. DPI_PORT=<port> ile başka bir aralık dene."
+}
 
 # ---------------------------------------------------------------- binary
 # Aynı sürüm zaten kuruluysa tekrar indirme/derleme yapma.
@@ -401,16 +438,17 @@ cmd_install() {
   case "$OS" in Linux|Darwin) ;; *) die "Bu script Linux ve macOS içindir. Windows'ta DPI-FIX.cmd kullan." ;; esac
   banner
   TOTAL=5
-  info "Strateji: ${STRAT[*]}  ·  Port: $PORT"
+  info "Strateji: ${STRAT[*]}"
 
   step "Yedek"
   ask_backup
 
   step "byedpi kuruluyor"
-  stop_ciadpi
+  stop_service
   install_binary
 
   step "Arka plan servisi"
+  pick_port
   if [ "$OS" = Darwin ]; then setup_service_macos; else setup_service_linux; fi
   wait_port || die "ciadpi başlamadı, port $PORT açılmadı. Sistem proxy'sine dokunulmadı."
   ok "ciadpi çalışıyor → 127.0.0.1:$PORT"

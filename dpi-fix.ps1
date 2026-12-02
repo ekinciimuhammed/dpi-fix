@@ -29,9 +29,16 @@ $Dir     = Join-Path $env:LOCALAPPDATA 'dpi-fix'
 $Exe     = Join-Path $Dir 'ciadpi.exe'
 $Backup  = Join-Path $Dir 'proxy-backup.json'
 $VerFile = Join-Path $Dir 'byedpi-version'
+$PortFile = Join-Path $Dir 'port'
+$PortTries = 20
+
+# Port: -Port parametresi > daha önce kaydedilen > 1080
+if (-not $PSBoundParameters.ContainsKey('Port') -and (Test-Path $PortFile)) {
+  $saved = 0
+  if ([int]::TryParse((Get-Content $PortFile -Raw).Trim(), [ref]$saved)) { $Port = $saved }
+}
 $RunKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $InetKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-$CiArgs  = "-i 127.0.0.1 -p $Port $Strategy"
 $FastApi = 'https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1'
 
 # ---------------------------------------------------------------- görünüm
@@ -89,6 +96,23 @@ function Test-ProxyPort {
 function Wait-ProxyPort {
   for ($i = 0; $i -lt 30; $i++) { if (Test-ProxyPort) { return $true }; Start-Sleep -Milliseconds 300 }
   return $false
+}
+
+function Get-CiArgs { "-i 127.0.0.1 -p $script:Port $Strategy" }
+
+# Port doluysa birer artırarak sıradaki boş portu bul ve kaydet.
+function Select-Port {
+  $start = $script:Port
+  for ($p = $start; $p -lt $start + $PortTries; $p++) {
+    $script:Port = $p
+    if (-not (Test-ProxyPort)) {
+      if ($p -ne $start) { Warn "Port $start dolu (başka bir program kullanıyor), $p kullanılacak" }
+      New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+      Set-Content -Path $PortFile -Value $p -Encoding ASCII
+      return
+    }
+  }
+  throw "$start-$($start + $PortTries - 1) arası portların hepsi dolu. -Port <port> ile başka bir aralık dene."
 }
 
 function Stop-Ciadpi {
@@ -270,7 +294,7 @@ function Show-Menu {
 function Invoke-Install {
   Show-Banner
   $script:Total = 5
-  Info "Strateji: $Strategy  ·  Port: $Port"
+  Info "Strateji: $Strategy"
 
   Step 'Yedek'
   Request-Backup
@@ -280,9 +304,11 @@ function Invoke-Install {
   Install-Binary
 
   Step 'Arka plan servisi'
+  Select-Port
+  $ciArgs = Get-CiArgs
   # Oturum açılışında gizli pencerede otomatik başlat
-  Set-ItemProperty -Path $RunKey -Name 'dpi-fix' -Value "conhost.exe --headless `"$Exe`" $CiArgs"
-  Start-Process -FilePath $Exe -ArgumentList $CiArgs -WindowStyle Hidden
+  Set-ItemProperty -Path $RunKey -Name 'dpi-fix' -Value "conhost.exe --headless `"$Exe`" $ciArgs"
+  Start-Process -FilePath $Exe -ArgumentList $ciArgs -WindowStyle Hidden
   if (-not (Wait-ProxyPort)) {
     throw "ciadpi başlamadı, port $Port açılmadı. Sistem proxy'sine dokunulmadı. (Antivirüs engellemiş olabilir.)"
   }
