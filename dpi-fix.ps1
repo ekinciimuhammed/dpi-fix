@@ -3,16 +3,18 @@
  Yönetici yetkisi GEREKMEZ (her şey kullanıcı hesabına kurulur).
 
  Kullanım:
+   DPI-FIX.cmd dosyasına çift tıkla  →  menü açılır
+   ya da:
+   powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1            (menü)
    powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1 install
    powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1 uninstall
    powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1 status
    powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1 test
  Strateji değiştirmek için:  ... install -Strategy "--fake -1 --ttl 8"
- (Ya da sadece KUR-windows.cmd / KALDIR-windows.cmd dosyalarına çift tıkla.)
 #>
 param(
-  [ValidateSet('install', 'uninstall', 'status', 'test')]
-  [string]$Action = 'install',
+  [ValidateSet('menu', 'install', 'uninstall', 'status', 'test')]
+  [string]$Action = 'menu',
   [string]$Strategy = '--tlsrec 1+s',
   [int]$Port = 1080,
   [string]$Version = 'v0.17.3'
@@ -33,6 +35,8 @@ $FastApi = 'https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZ
 
 # ---------------------------------------------------------------- görünüm
 $script:StepNo = 0; $script:Total = 0
+$script:BannerShown = $false
+$script:DoBackup = $true
 
 function Step([string]$m) {
   $script:StepNo++
@@ -45,6 +49,8 @@ function Info([string]$m) { Write-Host '   • ' -ForegroundColor DarkGray -NoNe
 function Warn([string]$m) { Write-Host '   ! ' -ForegroundColor Yellow -NoNewline; Write-Host $m }
 
 function Show-Banner {
+  if ($script:BannerShown) { return }
+  $script:BannerShown = $true
   Write-Host ''
   Write-Host @'
    ____    ____    ___          _____   ___  __  __
@@ -122,7 +128,7 @@ function Install-Binary {
 
 function Set-SystemProxy {
   $cur = Get-ItemProperty -Path $InetKey
-  if (-not (Test-Path $Backup)) {
+  if ($script:DoBackup -and -not (Test-Path $Backup)) {
     [pscustomobject]@{
       ProxyEnable   = $cur.ProxyEnable
       ProxyServer   = $cur.ProxyServer
@@ -139,7 +145,6 @@ function Set-SystemProxy {
   Remove-ItemProperty -Path $InetKey -Name AutoConfigURL -ErrorAction SilentlyContinue
   Update-InternetSettings
   Ok "Windows sistem proxy'si → SOCKS 127.0.0.1:$Port"
-  Info "Eski ayarlar yedeklendi → $Backup"
 }
 
 function Restore-SystemProxy {
@@ -210,11 +215,58 @@ function Invoke-SpeedTest {
   Write-SpeedRow 'Genel'   $before[2] $after[2] $max
 }
 
+# ---------------------------------------------------------------- yedek
+function Request-Backup {
+  if (Test-Path $Backup) {
+    $script:DoBackup = $true; Ok "Önceki yedeğin duruyor, korunuyor → $Backup"; return
+  }
+  if (-not [Console]::IsInputRedirected) {
+    Write-Host '   ? ' -ForegroundColor Cyan -NoNewline
+    Write-Host 'Mevcut proxy ayarlarını yedekleyeyim mi? ' -NoNewline
+    Write-Host '(geri dönerken bunlar yüklenir) ' -ForegroundColor DarkGray -NoNewline
+    $a = Read-Host '[E/h]'
+    $script:DoBackup = -not ($a -match '^(h|hayır|n|no)$')
+  }
+  if ($script:DoBackup) { Ok "Yedek alınacak → $Backup" }
+  else { Info 'Yedek alınmayacak; geri dönerken proxy sadece kapatılır' }
+}
+
+# ---------------------------------------------------------------- menü
+function Write-MenuItem([string]$Key, [string]$Color, [string]$Label, [string]$Hint) {
+  Write-Host ('   {0}  ' -f $Key) -ForegroundColor $Color -NoNewline
+  Write-Host ('{0,-24}' -f $Label) -NoNewline
+  Write-Host $Hint -ForegroundColor DarkGray
+}
+
+function Show-Menu {
+  Show-Banner
+  Write-Host ''
+  Write-MenuItem '1' 'Green'    'Hız limitini kaldır'  '→ kurar, arka planda çalıştırır, sistemi ayarlar'
+  Write-MenuItem '2' 'Yellow'   'Orijinal haline dön'  '→ her şeyi kaldırır, yedeği geri yükler'
+  Write-MenuItem '3' 'Cyan'     'Hız testi'            '→ proxysiz / proxyli karşılaştırma'
+  Write-MenuItem '4' 'Cyan'     'Durum'                ''
+  Write-MenuItem '0' 'DarkGray' 'Çıkış'                ''
+  Write-Host ''
+  $c = Read-Host '   Seçimin [1]'
+  if (-not $c) { $c = '1' }
+  switch ($c.Trim()) {
+    '1' { Invoke-Install }
+    '2' { Invoke-Uninstall }
+    '3' { Write-Host ''; Invoke-SpeedTest; Write-Host '' }
+    '4' { Show-Status }
+    '0' { }
+    default { throw "Geçersiz seçim: $c" }
+  }
+}
+
 # ---------------------------------------------------------------- komutlar
 function Invoke-Install {
   Show-Banner
-  $script:Total = 4
+  $script:Total = 5
   Info "Strateji: $Strategy  ·  Port: $Port"
+
+  Step 'Yedek'
+  Request-Backup
 
   Step 'byedpi kuruluyor'
   Stop-Ciadpi
@@ -237,9 +289,9 @@ function Invoke-Install {
   Invoke-SpeedTest
 
   Write-Host ''
-  Write-Host ' ✓ Kurulum tamam. ' -ForegroundColor Green -NoNewline
+  Write-Host ' ✓ Hız limiti kaldırıldı. ' -ForegroundColor Green -NoNewline
   Write-Host 'Tarayıcıyı yeniden başlat.  ' -NoNewline
-  Write-Host 'Geri almak için: KALDIR-windows.cmd' -ForegroundColor DarkGray
+  Write-Host 'Geri almak için: DPI-FIX.cmd → 2' -ForegroundColor DarkGray
   Show-Finale
 }
 
@@ -274,6 +326,7 @@ function Show-Status {
 
 try {
   switch ($Action) {
+    'menu'      { Show-Menu }
     'install'   { Invoke-Install }
     'uninstall' { Invoke-Uninstall }
     'status'    { Show-Status }

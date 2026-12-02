@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # dpi-fix.sh — SNI tabanlı hız kısıtlamasını (DPI) byedpi ile aşar. Linux + macOS.
 #
+#   ./dpi-fix.sh             menü (1: hız limitini kaldır, 2: orijinal haline dön, ...)
 #   ./dpi-fix.sh install     kur, arka planda servis olarak başlat, sistem proxy'sini ayarla
 #   ./dpi-fix.sh uninstall   her şeyi eski haline getir
 #   ./dpi-fix.sh status      durum
@@ -27,6 +28,8 @@ trap 'rm -rf "$TMPD"' EXIT
 SYSTEMD_UNIT="$HOME/.config/systemd/user/dpi-fix.service"
 XDG_AUTOSTART="$HOME/.config/autostart/dpi-fix.desktop"
 MAC_PLIST="$HOME/Library/LaunchAgents/com.dpifix.ciadpi.plist"
+DO_BACKUP=1
+BANNER_SHOWN=0
 FAST_API="https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1"
 
 # ---------------------------------------------------------------- görünüm
@@ -46,6 +49,8 @@ die()  { printf '\n %s✗ %s%s\n\n' "$RED$BO" "$*" "$R" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "'$1' gerekli ama bulunamadı."; }
 
 banner() {
+  [ "$BANNER_SHOWN" = 1 ] && return 0
+  BANNER_SHOWN=1
   printf '%s' "$RED$BO"
   cat <<'EOF'
 
@@ -194,7 +199,9 @@ set_proxy_linux() {
   local done=0
   mkdir -p "$CONF_DIR"
   if has_gnome_proxy; then
-    [ -f "$CONF_DIR/gnome.bak" ] || gsettings list-recursively org.gnome.system.proxy >"$CONF_DIR/gnome.bak"
+    if [ "$DO_BACKUP" = 1 ] && [ ! -f "$CONF_DIR/gnome.bak" ]; then
+      gsettings list-recursively org.gnome.system.proxy >"$CONF_DIR/gnome.bak"
+    fi
     gsettings set org.gnome.system.proxy.http  host ''
     gsettings set org.gnome.system.proxy.https host ''
     gsettings set org.gnome.system.proxy.ftp   host ''
@@ -208,7 +215,7 @@ set_proxy_linux() {
   local kw; kw="$(kde_writer)"
   if [ -n "$kw" ] && [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
     local rc="$HOME/.config/kioslaverc"
-    if [ ! -f "$CONF_DIR/kioslaverc.bak" ] && [ ! -f "$CONF_DIR/kioslaverc.none" ]; then
+    if [ "$DO_BACKUP" = 1 ] && [ ! -f "$CONF_DIR/kioslaverc.bak" ] && [ ! -f "$CONF_DIR/kioslaverc.none" ]; then
       if [ -f "$rc" ]; then cp "$rc" "$CONF_DIR/kioslaverc.bak"; else touch "$CONF_DIR/kioslaverc.none"; fi
     fi
     "$kw" --file kioslaverc --group 'Proxy Settings' --key ProxyType 1
@@ -223,7 +230,6 @@ set_proxy_linux() {
   if [ "$done" = 0 ]; then
     warn "Masaüstü proxy ayarı bulunamadı (GNOME/KDE değil). Tarayıcıda elle SOCKS5 127.0.0.1:$PORT gir."
   fi
-  info "Eski ayarlar yedeklendi → $CONF_DIR"
 }
 
 restore_proxy_linux() {
@@ -240,9 +246,9 @@ restore_proxy_linux() {
   local rc="$HOME/.config/kioslaverc"
   if [ -f "$CONF_DIR/kioslaverc.bak" ]; then
     cp "$CONF_DIR/kioslaverc.bak" "$rc"; ok "KDE proxy ayarları yedekten geri yüklendi"
-  elif [ -f "$CONF_DIR/kioslaverc.none" ]; then
+  elif [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]]; then
     local kw; kw="$(kde_writer)"
-    [ -n "$kw" ] && "$kw" --file kioslaverc --group 'Proxy Settings' --key ProxyType 0
+    if [ -n "$kw" ]; then "$kw" --file kioslaverc --group 'Proxy Settings' --key ProxyType 0; ok "KDE proxy kapatıldı"; fi
   fi
   dbus-send --type=signal /KIO/Scheduler org.kde.KIO.Scheduler.reparseSlaveConfiguration string:'' 2>/dev/null || true
 }
@@ -253,7 +259,7 @@ set_proxy_macos() {
   info "Yönetici şifresi istenebilir"
   mkdir -p "$CONF_DIR"
   local svc cur
-  if [ ! -f "$CONF_DIR/mac-bypass.bak" ]; then
+  if [ "$DO_BACKUP" = 1 ] && [ ! -f "$CONF_DIR/mac-bypass.bak" ]; then
     while IFS= read -r svc; do
       [ -n "$svc" ] || continue
       cur="$(networksetup -getproxybypassdomains "$svc" 2>/dev/null | tr '\n' ' ')"
@@ -269,7 +275,6 @@ set_proxy_macos() {
     sudo networksetup -setsocksfirewallproxystate "$svc" on
     ok "[$svc] → SOCKS5 127.0.0.1:$PORT"
   done < <(mac_services)
-  info "Eski ayarlar yedeklendi → $CONF_DIR"
 }
 
 restore_proxy_macos() {
@@ -329,13 +334,62 @@ cmd_test() {
   row Genel   "${before[2]}" "${after[2]}" "$max"
 }
 
+# ---------------------------------------------------------------- yedek
+has_backup() {
+  [ -f "$CONF_DIR/gnome.bak" ] || [ -f "$CONF_DIR/kioslaverc.bak" ] ||
+    [ -f "$CONF_DIR/kioslaverc.none" ] || [ -f "$CONF_DIR/mac-bypass.bak" ]
+}
+
+ask_backup() {
+  if has_backup; then
+    DO_BACKUP=1; ok "Önceki yedeğin duruyor, korunuyor → $CONF_DIR"; return 0
+  fi
+  if [ -t 0 ]; then
+    local a=""
+    printf '   %s?%s Mevcut proxy ayarlarını yedekleyeyim mi? %s(geri dönerken bunlar yüklenir)%s %s[E/h]%s ' \
+      "$CYN$BO" "$R" "$DIM" "$R" "$BO" "$R"
+    read -r a || a=""
+    case "$a" in h|H|hayır|Hayır|HAYIR|n|N|no) DO_BACKUP=0 ;; *) DO_BACKUP=1 ;; esac
+  fi
+  if [ "$DO_BACKUP" = 1 ]; then
+    ok "Yedek alınacak → $CONF_DIR"
+  else
+    info "Yedek alınmayacak; geri dönerken proxy sadece kapatılır"
+  fi
+}
+
+# ---------------------------------------------------------------- menü
+menu() {
+  banner
+  printf '\n'
+  printf '   %s1%s  Hız limitini kaldır     %s→ kurar, arka planda çalıştırır, sistemi ayarlar%s\n' "$GRN$BO" "$R" "$DIM" "$R"
+  printf '   %s2%s  Orijinal haline dön     %s→ her şeyi kaldırır, yedeği geri yükler%s\n'        "$YLW$BO" "$R" "$DIM" "$R"
+  printf '   %s3%s  Hız testi               %s→ proxysiz / proxyli karşılaştırma%s\n'             "$CYN$BO" "$R" "$DIM" "$R"
+  printf '   %s4%s  Durum%s\n'                                                                       "$CYN$BO" "$R" "$R"
+  printf '   %s0%s  Çıkış%s\n\n'                                                                    "$DIM" "$R" "$R"
+  local c=""
+  printf '   Seçimin %s[1]%s: ' "$BO" "$R"
+  read -r c || { echo; exit 0; }
+  case "${c:-1}" in
+    1) cmd_install ;;
+    2) cmd_uninstall ;;
+    3) echo; cmd_test; echo ;;
+    4) cmd_status ;;
+    0|q|Q) echo ;;
+    *) die "Geçersiz seçim: $c" ;;
+  esac
+}
+
 # ---------------------------------------------------------------- komutlar
 cmd_install() {
   need curl; need tar
-  case "$OS" in Linux|Darwin) ;; *) die "Bu script Linux ve macOS içindir. Windows'ta KUR-windows.cmd kullan." ;; esac
+  case "$OS" in Linux|Darwin) ;; *) die "Bu script Linux ve macOS içindir. Windows'ta DPI-FIX.cmd kullan." ;; esac
   banner
-  TOTAL=4
+  TOTAL=5
   info "Strateji: ${STRAT[*]}  ·  Port: $PORT"
+
+  step "Yedek"
+  ask_backup
 
   step "byedpi kuruluyor"
   stop_ciadpi
@@ -352,7 +406,7 @@ cmd_install() {
   step "Hız testi"
   cmd_test
 
-  printf '\n %s✓ Kurulum tamam.%s Tarayıcıyı yeniden başlat.  %sGeri almak için: %s uninstall%s\n' \
+  printf '\n %s✓ Hız limiti kaldırıldı.%s Tarayıcıyı yeniden başlat.  %sGeri almak için: %s → 2%s\n' \
     "$GRN$BO" "$R" "$DIM" "$0" "$R"
   finale
 }
@@ -393,12 +447,13 @@ cmd_status() {
 }
 
 case "${1:-}" in
+  "")        menu ;;
   install)   cmd_install ;;
   uninstall) cmd_uninstall ;;
   status)    cmd_status ;;
   test)      banner; echo; cmd_test; echo ;;
   *)
     banner
-    printf '\n  Kullanım: %s%s%s {install|uninstall|status|test}\n\n' "$BO" "$0" "$R"
+    printf '\n  Kullanım: %s%s%s [install|uninstall|status|test]   %s(argümansız: menü)%s\n\n' "$BO" "$0" "$R" "$DIM" "$R"
     exit 1 ;;
 esac

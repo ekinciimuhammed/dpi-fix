@@ -30,43 +30,64 @@ Netflix, YouTube, Instagram, TikTok, X… ağın yavaşlattığı her şey tek k
 
 ## ⚡ Hızlı başlangıç
 
-**Ubuntu / Linux / macOS** — terminale yapıştır:
+Cihazına uygun komutu terminale yapıştır, açılan menüden **1**'i seç. Bu kadar.
+
+**🐧 Ubuntu / Linux** &nbsp;·&nbsp; **🍎 macOS**
 
 ```bash
-git clone https://github.com/ekinciimuhammed/dpi-fix && cd dpi-fix && ./dpi-fix.sh install
+cd ~ && (git clone https://github.com/ekinciimuhammed/dpi-fix.git || git -C dpi-fix pull) && cd dpi-fix && ./dpi-fix.sh
 ```
 
-**Windows**
+**🪟 Windows** (PowerShell; git gerekmez)
 
-1. [**ZIP'i indir**](https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip) ve bir klasöre çıkar
-2. **`KUR-windows.cmd`** dosyasına çift tıkla
+```powershell
+cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip -UseBasicParsing -OutFile dpi-fix.zip; Expand-Archive dpi-fix.zip . -Force; cd dpi-fix-main; powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1
+```
 
-**Bu kadar.** Tarayıcıyı yeniden başlat, fast.com'u aç. Bilgisayar her açıldığında
-kendiliğinden çalışır. Geri almak için `./dpi-fix.sh uninstall` ya da
-`KALDIR-windows.cmd`.
+> Windows'ta terminal istemiyorsan: [**ZIP'i indir**](https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip),
+> klasöre çıkar, **`DPI-FIX.cmd`**'ye çift tıkla.
+
+```
+   1  Hız limitini kaldır     → kurar, arka planda çalıştırır, sistemi ayarlar
+   2  Orijinal haline dön     → her şeyi kaldırır, yedeği geri yükler
+   3  Hız testi               → proxysiz / proxyli karşılaştırma
+   4  Durum
+   0  Çıkış
+```
+
+- Kurulumda **mevcut ayarlarını yedeklemek isteyip istemediğin** sorulur. **2** ile
+  tam olarak o haline dönersin.
+- Bilgisayar her açıldığında kendiliğinden çalışır, bir daha uğraşman gerekmez.
+- Güncellemek için aynı komutu tekrar çalıştırman yeterli.
+- Ubuntu'da `git` yoksa: `sudo apt install -y git` · macOS'ta ilk seferde
+  "Command Line Tools" kurulum penceresi açılabilir, bitince komutu tekrarla.
 
 ---
 
 ## 🖥️ Kurulum böyle görünür
 
 ```
- [1/4] byedpi kuruluyor
+ [1/5] Yedek
+   ? Mevcut proxy ayarlarını yedekleyeyim mi? (geri dönerken bunlar yüklenir) [E/h] e
+   ✓ Yedek alınacak → ~/.config/dpi-fix
+
+ [2/5] byedpi kuruluyor
    ✓ Kuruldu → ~/.local/bin/ciadpi
 
- [2/4] Arka plan servisi
+ [3/5] Arka plan servisi
    ✓ systemd servisi kuruldu (dpi-fix.service, açılışta başlar)
    ✓ ciadpi çalışıyor → 127.0.0.1:1080
 
- [3/4] Sistem proxy'si
+ [4/5] Sistem proxy'si
    ✓ GNOME sistem proxy'si → SOCKS5 127.0.0.1:1080
 
- [4/4] Hız testi
+ [5/5] Hız testi
                 proxysiz      dpi-fix
    Netflix        3.9  →     368.0 Mbit/s  ×94  ████████████████████████
    YouTube        9.1  →      20.4 Mbit/s  ×2   █
    Genel        209.2  →     137.8 Mbit/s        █████████
 
- ✓ Kurulum tamam. Tarayıcıyı yeniden başlat.
+ ✓ Hız limiti kaldırıldı. Tarayıcıyı yeniden başlat.
 
   ╭──────────────────────────────────────╮
   │                                      │
@@ -125,14 +146,16 @@ Telegram, Kick, Steam, Exxen, puhutv, tabii, Gain.
 
 ## 🧰 Komutlar
 
-| Komut | Ne yapar |
-|---|---|
-| `install` | İndirir, açılışta başlayacak şekilde kurar, sistem proxy'sini ayarlar, hız testi yapar |
-| `uninstall` | Her şeyi kaldırır, eski proxy ayarlarını yedekten geri yükler |
-| `status` | Proxy çalışıyor mu, servis ve sistem ayarı ne durumda |
-| `test` | Proxysiz ve proxyli hızı yan yana ölçer |
+Menü yerine doğrudan komut da verebilirsin:
 
-Windows'ta: `powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 <komut>`
+| Komut | Menüde | Ne yapar |
+|---|:---:|---|
+| `install` | 1 | İndirir, açılışta başlayacak şekilde kurar, sistem proxy'sini ayarlar, hız testi yapar |
+| `uninstall` | 2 | Her şeyi kaldırır, eski proxy ayarlarını yedekten geri yükler |
+| `status` | 4 | Proxy çalışıyor mu, servis ve sistem ayarı ne durumda |
+| `test` | 3 | Proxysiz ve proxyli hızı yan yana ölçer |
+
+Linux/macOS: `./dpi-fix.sh <komut>` · Windows: `powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 <komut>`
 
 <details>
 <summary><b>Platform ayrıntıları</b></summary>
@@ -178,7 +201,7 @@ powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 install -Strategy "--fake -
   bağlanamaz; Netflix'i **tarayıcıdan** izle.
 - **Telefon** kapsanmaz. Android'de aynı işi **ByeByeDPI** uygulaması yapar.
 - **İnternet tamamen giderse** (ciadpi çöktüyse proxy boşa yönlendirir):
-  `uninstall` çalıştır ya da sistem proxy ayarını kapat.
+  menüden **2**'yi seç ya da sistem proxy ayarını kapat.
 - **Antivirüs** `ciadpi.exe`'yi şüpheli bulabilir. Resmi kaynak:
   [hufrea/byedpi](https://github.com/hufrea/byedpi).
 
