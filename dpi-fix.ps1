@@ -1,4 +1,4 @@
-﻿<#
+﻿﻿<#
  dpi-fix.ps1 — Windows için. SNI tabanlı hız kısıtlamasını (DPI) byedpi ile aşar.
  Yönetici yetkisi GEREKMEZ (her şey kullanıcı hesabına kurulur).
 
@@ -21,6 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 $Dir     = Join-Path $env:LOCALAPPDATA 'dpi-fix'
 $Exe     = Join-Path $Dir 'ciadpi.exe'
@@ -28,10 +29,51 @@ $Backup  = Join-Path $Dir 'proxy-backup.json'
 $RunKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $InetKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 $CiArgs  = "-i 127.0.0.1 -p $Port $Strategy"
+$FastApi = 'https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1'
 
-function Say([string]$m)  { Write-Host "==> $m" -ForegroundColor Green }
-function Warn([string]$m) { Write-Host "[!] $m" -ForegroundColor Yellow }
+# ---------------------------------------------------------------- görünüm
+$script:StepNo = 0; $script:Total = 0
 
+function Step([string]$m) {
+  $script:StepNo++
+  Write-Host ''
+  Write-Host (' [{0}/{1}] ' -f $script:StepNo, $script:Total) -ForegroundColor Cyan -NoNewline
+  Write-Host $m -ForegroundColor White
+}
+function Ok([string]$m)   { Write-Host '   ✓ ' -ForegroundColor Green -NoNewline; Write-Host $m }
+function Info([string]$m) { Write-Host '   • ' -ForegroundColor DarkGray -NoNewline; Write-Host $m -ForegroundColor DarkGray }
+function Warn([string]$m) { Write-Host '   ! ' -ForegroundColor Yellow -NoNewline; Write-Host $m }
+
+function Show-Banner {
+  Write-Host ''
+  Write-Host @'
+   ____    ____    ___          _____   ___  __  __
+  |  _ \  |  _ \  |_ _|        |  ___| |_ _| \ \/ /
+  | | | | | |_) |  | |   ____  | |_     | |   \  /
+  | |_| | |  __/   | |  |____| |  _|    | |   /  \
+  |____/  |_|     |___|        |_|     |___| /_/\_\
+'@ -ForegroundColor Red
+  Write-Host '  SNI kısıtlamasına son  ' -ForegroundColor White -NoNewline
+  Write-Host '·  Netflix · YouTube · Instagram · TikTok · X' -ForegroundColor DarkGray
+}
+
+function Show-Finale {
+  $b = 'Red'
+  Write-Host ''
+  Write-Host '  ╭──────────────────────────────────────╮' -ForegroundColor $b
+  Write-Host '  │                                      │' -ForegroundColor $b
+  Write-Host '  │' -ForegroundColor $b -NoNewline
+  Write-Host '    ★  NE MUTLU TÜRKÜM DİYENE!  ★     ' -ForegroundColor White -NoNewline
+  Write-Host '│' -ForegroundColor $b
+  Write-Host '  │' -ForegroundColor $b -NoNewline
+  Write-Host '          — Mustafa Kemal Atatürk     ' -ForegroundColor Gray -NoNewline
+  Write-Host '│' -ForegroundColor $b
+  Write-Host '  │                                      │' -ForegroundColor $b
+  Write-Host '  ╰──────────────────────────────────────╯' -ForegroundColor $b
+  Write-Host ''
+}
+
+# ---------------------------------------------------------------- yardımcılar
 function Test-ProxyPort {
   try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', $Port); $c.Close(); return $true }
   catch { return $false }
@@ -59,6 +101,7 @@ public static extern bool InternetSetOption(System.IntPtr h, int o, System.IntPt
   [void][DpiFix.WinInet]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)  # REFRESH
 }
 
+# ---------------------------------------------------------------- adımlar
 function Install-Binary {
   $arch = if ([Environment]::Is64BitOperatingSystem) { 'x86_64' } else { 'i686' }
   $num  = $Version -replace '^v0\.', ''
@@ -66,12 +109,13 @@ function Install-Binary {
   $tmp  = Join-Path $env:TEMP ("dpi-fix-" + [guid]::NewGuid())
   New-Item -ItemType Directory -Force -Path $tmp, $Dir | Out-Null
   try {
-    Say "byedpi $Version indiriliyor ($arch)..."
+    Info "byedpi $Version indiriliyor ($arch)"
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile (Join-Path $tmp 'b.zip')
     Expand-Archive -Path (Join-Path $tmp 'b.zip') -DestinationPath $tmp -Force
     $f = Get-ChildItem -Path $tmp -Recurse -Filter 'ciadpi*.exe' | Select-Object -First 1
     if (-not $f) { throw 'Arşivde ciadpi.exe bulunamadı.' }
     Copy-Item $f.FullName $Exe -Force
+    Ok "Kuruldu → $Exe"
   }
   finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -94,7 +138,8 @@ function Set-SystemProxy {
   Set-ItemProperty -Path $InetKey -Name ProxyOverride -Value ($bypass -join ';')
   Remove-ItemProperty -Path $InetKey -Name AutoConfigURL -ErrorAction SilentlyContinue
   Update-InternetSettings
-  Say 'Windows sistem proxy''si ayarlandı.'
+  Ok "Windows sistem proxy'si → SOCKS 127.0.0.1:$Port"
+  Info "Eski ayarlar yedeklendi → $Backup"
 }
 
 function Restore-SystemProxy {
@@ -105,84 +150,139 @@ function Restore-SystemProxy {
       if ($b.$n) { Set-ItemProperty -Path $InetKey -Name $n -Value $b.$n }
       else { Remove-ItemProperty -Path $InetKey -Name $n -ErrorAction SilentlyContinue }
     }
+    Ok 'Proxy ayarları yedekten geri yüklendi'
   }
   else {
     Set-ItemProperty -Path $InetKey -Name ProxyEnable -Value 0 -Type DWord
+    Ok 'Proxy kapatıldı'
   }
   Update-InternetSettings
-  Say 'Windows proxy ayarları geri yüklendi.'
 }
 
-function Get-Speed([string]$Url, [string[]]$Extra) {
-  if (-not $Url) { return '  alınamadı  ' }
+# ---------------------------------------------------------------- hız testi
+function Get-Mbps([string]$Url, [string[]]$Extra) {
+  if (-not $Url) { return 0.0 }
   $out = & curl.exe -s -o NUL --max-time 12 @Extra -w '%{speed_download}' $Url
-  $v = 0.0; [void][double]::TryParse("$out", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)
-  return ('{0,6:N1} Mbit/s' -f ($v * 8 / 1e6))
+  $v = 0.0
+  [void][double]::TryParse("$out", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)
+  return [math]::Round($v * 8 / 1e6, 1)
+}
+
+function Measure-Speeds([string[]]$Extra) {
+  $u = $null
+  try {
+    $json = (& curl.exe -s --max-time 10 @Extra $FastApi) -join ''
+    $u = ($json | ConvertFrom-Json).targets[0].url -replace '/speedtest\?', '/speedtest/range/0-26214400?'
+  } catch { }
+  return @(
+    (Get-Mbps $u $Extra),
+    (Get-Mbps 'https://www.youtube.com/' $Extra),
+    (Get-Mbps 'https://speed.cloudflare.com/__down?bytes=25000000' $Extra)
+  )
+}
+
+function Write-SpeedRow([string]$Name, [double]$Before, [double]$After, [double]$Max) {
+  $w = if ($Max -gt 0) { [int][math]::Round($After / $Max * 24) } else { 0 }
+  $x = if ($Before -gt 0.05) { $After / $Before } else { 0 }
+  $k = if ($x -ge 1.5) { '×' + [int][math]::Round($x) } else { '' }
+  Write-Host ('   {0,-9} ' -f $Name) -NoNewline
+  Write-Host ('{0,8:N1}' -f $Before) -ForegroundColor DarkGray -NoNewline
+  Write-Host '  →  ' -NoNewline
+  Write-Host ('{0,8:N1}' -f $After) -ForegroundColor Green -NoNewline
+  Write-Host ' Mbit/s  ' -NoNewline
+  Write-Host ('{0,-5} ' -f $k) -ForegroundColor Green -NoNewline
+  Write-Host ('█' * $w) -ForegroundColor Green
 }
 
 function Invoke-SpeedTest {
-  $api = 'https://api.fast.com/netflix/speedtest/v2?https=true&token=YXNkZmFzZGxmbnNkYWZoYXNkZmhrYWxm&urlCount=1'
-  foreach ($mode in 'Proxysiz', 'Proxyli') {
-    $extra = @()
-    if ($mode -eq 'Proxyli') {
-      if (-not (Test-ProxyPort)) { Warn 'Proxy kapalı, proxyli test atlandı.'; continue }
-      $extra = @('--socks5-hostname', "127.0.0.1:$Port")
-    }
-    $u = $null
-    try {
-      $json = (& curl.exe -s --max-time 10 @extra $api) -join ''
-      $u = ($json | ConvertFrom-Json).targets[0].url -replace '/speedtest\?', '/speedtest/range/0-26214400?'
-    } catch { }
-    $nf = Get-Speed $u $extra
-    $yt = Get-Speed 'https://www.youtube.com/' $extra
-    $cf = Get-Speed 'https://speed.cloudflare.com/__down?bytes=25000000' $extra
-    Write-Host ('{0,-8} Netflix: {1} | YouTube: {2} | Genel: {3}' -f $mode, $nf, $yt, $cf)
+  Write-Host '   ölçülüyor... (~30 sn)' -ForegroundColor DarkGray
+  $before = Measure-Speeds @()
+  if (-not (Test-ProxyPort)) {
+    Warn 'Proxy kapalı; yalnızca proxysiz ölçüm yapıldı.'
+    Write-Host ('   Netflix: {0}  YouTube: {1}  Genel: {2}  (Mbit/s)' -f $before[0], $before[1], $before[2])
+    return
   }
+  $after = Measure-Speeds @('--socks5-hostname', "127.0.0.1:$Port")
+  $max = ($after | Measure-Object -Maximum).Maximum
+  Write-Host ('   {0,-9} {1,8}     {2,8}' -f '', 'proxysiz', 'dpi-fix') -ForegroundColor DarkGray
+  Write-SpeedRow 'Netflix' $before[0] $after[0] $max
+  Write-SpeedRow 'YouTube' $before[1] $after[1] $max
+  Write-SpeedRow 'Genel'   $before[2] $after[2] $max
 }
 
+# ---------------------------------------------------------------- komutlar
 function Invoke-Install {
-  Say "Strateji: $Strategy  |  Port: $Port"
+  Show-Banner
+  $script:Total = 4
+  Info "Strateji: $Strategy  ·  Port: $Port"
+
+  Step 'byedpi kuruluyor'
   Stop-Ciadpi
   Install-Binary
 
+  Step 'Arka plan servisi'
   # Oturum açılışında gizli pencerede otomatik başlat
   Set-ItemProperty -Path $RunKey -Name 'dpi-fix' -Value "conhost.exe --headless `"$Exe`" $CiArgs"
   Start-Process -FilePath $Exe -ArgumentList $CiArgs -WindowStyle Hidden
-
   if (-not (Wait-ProxyPort)) {
     throw "ciadpi başlamadı, port $Port açılmadı. Sistem proxy'sine dokunulmadı. (Antivirüs engellemiş olabilir.)"
   }
-  Say "ciadpi çalışıyor: 127.0.0.1:$Port"
+  Ok 'Oturum açılışında otomatik başlayacak'
+  Ok "ciadpi çalışıyor → 127.0.0.1:$Port"
+
+  Step "Sistem proxy'si"
   Set-SystemProxy
-  Write-Host ''
+
+  Step 'Hız testi'
   Invoke-SpeedTest
+
   Write-Host ''
-  Say 'Bitti. Tarayıcıyı yeniden başlat. Geri almak için: KALDIR-windows.cmd'
-  Write-Host ''
-  Write-Host '   ★  NE MUTLU TÜRKÜM DİYENE!  ★' -ForegroundColor White -BackgroundColor DarkRed
-  Write-Host '                    — Mustafa Kemal Atatürk' -ForegroundColor Red
-  Write-Host ''
+  Write-Host ' ✓ Kurulum tamam. ' -ForegroundColor Green -NoNewline
+  Write-Host 'Tarayıcıyı yeniden başlat.  ' -NoNewline
+  Write-Host 'Geri almak için: KALDIR-windows.cmd' -ForegroundColor DarkGray
+  Show-Finale
 }
 
 function Invoke-Uninstall {
+  Show-Banner
+  $script:Total = 3
+  Step "Sistem proxy'si geri alınıyor"
   Restore-SystemProxy
+  Step 'Servis kaldırılıyor'
   Remove-ItemProperty -Path $RunKey -Name 'dpi-fix' -ErrorAction SilentlyContinue
   Stop-Ciadpi
+  Ok 'Otomatik başlatma kaldırıldı'
+  Step 'Dosyalar siliniyor'
   Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
-  Say 'Kaldırıldı, her şey eski haline döndü.'
+  Ok 'Silindi'
+  Write-Host ''
+  Write-Host ' ✓ Kaldırıldı, her şey eski haline döndü.' -ForegroundColor Green
+  Write-Host ''
 }
 
 function Show-Status {
-  if (Test-ProxyPort) { Say "Proxy çalışıyor: 127.0.0.1:$Port" } else { Warn "Proxy çalışmıyor (port $Port kapalı)." }
+  Show-Banner
+  Write-Host ''
+  if (Test-ProxyPort) { Ok "Proxy çalışıyor → 127.0.0.1:$Port" } else { Warn "Proxy çalışmıyor (port $Port kapalı)" }
+  if (Test-Path $Exe) { Ok "Binary → $Exe" } else { Warn 'Binary kurulu değil' }
   $p = Get-ItemProperty -Path $InetKey
-  Write-Host "    ProxyEnable=$($p.ProxyEnable)  ProxyServer=$($p.ProxyServer)"
+  Info "ProxyEnable=$($p.ProxyEnable)  ProxyServer=$($p.ProxyServer)"
   $r = (Get-ItemProperty -Path $RunKey -ErrorAction SilentlyContinue).'dpi-fix'
-  Write-Host "    Otomatik başlatma: $(if ($r) { 'açık' } else { 'kapalı' })"
+  Info "Otomatik başlatma: $(if ($r) { 'açık' } else { 'kapalı' })"
+  Write-Host ''
 }
 
-switch ($Action) {
-  'install'   { Invoke-Install }
-  'uninstall' { Invoke-Uninstall }
-  'status'    { Show-Status }
-  'test'      { Invoke-SpeedTest }
+try {
+  switch ($Action) {
+    'install'   { Invoke-Install }
+    'uninstall' { Invoke-Uninstall }
+    'status'    { Show-Status }
+    'test'      { Show-Banner; Write-Host ''; Invoke-SpeedTest; Write-Host '' }
+  }
+}
+catch {
+  Write-Host ''
+  Write-Host " ✗ $($_.Exception.Message)" -ForegroundColor Red
+  Write-Host ''
+  exit 1
 }
