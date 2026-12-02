@@ -28,6 +28,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $Dir     = Join-Path $env:LOCALAPPDATA 'dpi-fix'
 $Exe     = Join-Path $Dir 'ciadpi.exe'
 $Backup  = Join-Path $Dir 'proxy-backup.json'
+$VerFile = Join-Path $Dir 'byedpi-version'
 $RunKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $InetKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
 $CiArgs  = "-i 127.0.0.1 -p $Port $Strategy"
@@ -109,6 +110,11 @@ public static extern bool InternetSetOption(System.IntPtr h, int o, System.IntPt
 
 # ---------------------------------------------------------------- adımlar
 function Install-Binary {
+  # Aynı sürüm zaten kuruluysa tekrar indirme
+  if ((Test-Path $Exe) -and (Test-Path $VerFile) -and ((Get-Content $VerFile -Raw).Trim() -eq $Version)) {
+    Ok "byedpi $Version zaten kurulu, indirme atlandı → $Exe"
+    return
+  }
   $arch = if ([Environment]::Is64BitOperatingSystem) { 'x86_64' } else { 'i686' }
   $num  = $Version -replace '^v0\.', ''
   $url  = "https://github.com/hufrea/byedpi/releases/download/$Version/byedpi-$num-$arch-w64.zip"
@@ -121,6 +127,7 @@ function Install-Binary {
     $f = Get-ChildItem -Path $tmp -Recurse -Filter 'ciadpi*.exe' | Select-Object -First 1
     if (-not $f) { throw 'Arşivde ciadpi.exe bulunamadı.' }
     Copy-Item $f.FullName $Exe -Force
+    Set-Content -Path $VerFile -Value $Version -Encoding ASCII
     Ok "Kuruldu → $Exe"
   }
   finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }

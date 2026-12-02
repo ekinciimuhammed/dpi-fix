@@ -21,6 +21,7 @@ ARGS=(-i 127.0.0.1 -p "$PORT" "${STRAT[@]}")
 BIN_DIR="$HOME/.local/bin"
 BIN="$BIN_DIR/ciadpi"
 CONF_DIR="$HOME/.config/dpi-fix"
+VER_FILE="$CONF_DIR/byedpi-version"
 OS="$(uname -s)"
 TMPD="$(mktemp -d)"
 trap 'rm -rf "$TMPD"' EXIT
@@ -80,6 +81,20 @@ wait_port() { local i; for i in $(seq 1 30); do port_open && return 0; sleep 0.3
 stop_ciadpi() { pkill -u "$(id -u)" -x ciadpi 2>/dev/null || true; sleep 0.5; }
 
 # ---------------------------------------------------------------- binary
+# Aynı sürüm zaten kuruluysa tekrar indirme/derleme yapma.
+binary_current() {
+  [ -x "$BIN" ] && [ -f "$VER_FILE" ] && [ "$(cat "$VER_FILE")" = "$VERSION" ]
+}
+
+install_binary() {
+  if binary_current; then
+    ok "byedpi $VERSION zaten kurulu, indirme atlandı → $BIN"
+    return 0
+  fi
+  if [ "$OS" = Darwin ]; then install_binary_macos; else install_binary_linux; fi
+  mkdir -p "$CONF_DIR"; printf '%s\n' "$VERSION" >"$VER_FILE"
+}
+
 install_binary_linux() {
   local arch
   case "$(uname -m)" in
@@ -393,7 +408,7 @@ cmd_install() {
 
   step "byedpi kuruluyor"
   stop_ciadpi
-  if [ "$OS" = Darwin ]; then install_binary_macos; else install_binary_linux; fi
+  install_binary
 
   step "Arka plan servisi"
   if [ "$OS" = Darwin ]; then setup_service_macos; else setup_service_linux; fi
