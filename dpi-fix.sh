@@ -173,7 +173,11 @@ install_binary_macos() {
   tar -xzf "$TMPD/src.tgz" -C "$TMPD"
   local src; src="$(find "$TMPD" -maxdepth 1 -type d -name 'byedpi-*' | head -n1)"
   [ -n "$src" ] || die "Kaynak klasörü bulunamadı."
-  make -C "$src" >/dev/null || die "Derleme başarısız."
+  # Derleyici uyarılarını (ör. 'daemon' is deprecated) gösterme; sadece hata olursa logu dök.
+  if ! make -C "$src" >"$TMPD/build.log" 2>&1; then
+    cat "$TMPD/build.log" >&2
+    die "Derleme başarısız (yukarıdaki log)."
+  fi
   mkdir -p "$BIN_DIR"; cp "$src/ciadpi" "$BIN.new"; chmod 755 "$BIN.new"; mv -f "$BIN.new" "$BIN"
   ok "Derlendi ve kuruldu → $BIN"
 }
