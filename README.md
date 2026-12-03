@@ -195,6 +195,11 @@ powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 install -Strategy "--fake -
 - **Kapsam:** Sistem proxy ayarını dinleyen her şey (Chrome, Edge, Firefox, Safari,
   çoğu masaüstü uygulaması) dpi-fix'ten geçer. Bu ayarı yok sayan programlar
   (bazı oyunlar, terminal araçları) etkilenmez.
+- **Proxy dışı siteler:** Hacettepe Üniversitesi'nin tüm siteleri (`*.hacettepe.edu.tr`:
+  BİLSİS, posta…) proxy'ye uğramadan doğrudan açılır. Bu sunucular bölünmüş TLS
+  paketini reddettiği için proxy üzerinden açılmıyordu. Liste: `dpi-fix.sh` içinde
+  `BYPASS_DOMAINS`, `dpi-fix.ps1` içinde `$BypassDomains`. Eski kurulumlarda
+  geçerli olması için kurulum komutunu tekrar çalıştır.
 - **Port:** Varsayılan `1080`. Doluysa sıradaki boş port (`1081`, `1082`…) otomatik
   seçilir ve hatırlanır; hangisinin kullanıldığını `status` gösterir.
 - **Firefox:** *Ayarlar → Ağ Ayarları* bölümünde "Sistem proxy ayarlarını kullan"

@@ -24,6 +24,11 @@ VER_FILE="$CONF_DIR/byedpi-version"
 PORT_FILE="$CONF_DIR/port"
 PORT_TRIES=20
 
+# Proxy'ye hiç uğramadan doğrudan açılacak alan adları (alt alan adları dahil).
+# Bu sunucular byedpi'nin bölünmüş TLS paketini reddediyor ("illegal parameter"):
+#   hacettepe.edu.tr → BİLSİS, posta (web mail) ve diğer tüm Hacettepe siteleri
+BYPASS_DOMAINS=(hacettepe.edu.tr)
+
 # Port: DPI_PORT > daha önce kaydedilen > 1080
 if [ -n "${DPI_PORT:-}" ]; then PORT="$DPI_PORT"
 elif [ -f "$PORT_FILE" ]; then PORT="$(cat "$PORT_FILE")"
@@ -261,7 +266,13 @@ has_gnome_proxy() {
 kde_writer() { command -v kwriteconfig6 || command -v kwriteconfig5 || true; }
 
 set_proxy_linux() {
-  local done=0
+  local done=0 d
+  local gnome_ignore="'localhost','127.0.0.0/8','::1','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','169.254.0.0/16','*.local'"
+  local kde_ignore='localhost,127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16'
+  for d in "${BYPASS_DOMAINS[@]}"; do
+    gnome_ignore="$gnome_ignore,'$d','*.$d'"
+    kde_ignore="$kde_ignore,$d,.$d"
+  done
   mkdir -p "$CONF_DIR"
   if has_gnome_proxy; then
     if [ "$DO_BACKUP" = 1 ] && [ ! -f "$CONF_DIR/gnome.bak" ]; then
@@ -272,8 +283,7 @@ set_proxy_linux() {
     gsettings set org.gnome.system.proxy.ftp   host ''
     gsettings set org.gnome.system.proxy.socks host '127.0.0.1'
     gsettings set org.gnome.system.proxy.socks port "$PORT"
-    gsettings set org.gnome.system.proxy ignore-hosts \
-      "['localhost','127.0.0.0/8','::1','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','169.254.0.0/16','*.local']"
+    gsettings set org.gnome.system.proxy ignore-hosts "[$gnome_ignore]"
     gsettings set org.gnome.system.proxy mode 'manual'
     ok "GNOME sistem proxy'si → SOCKS5 127.0.0.1:$PORT"; done=1
   fi
@@ -287,8 +297,7 @@ set_proxy_linux() {
     "$kw" --file kioslaverc --group 'Proxy Settings' --key httpProxy ''
     "$kw" --file kioslaverc --group 'Proxy Settings' --key httpsProxy ''
     "$kw" --file kioslaverc --group 'Proxy Settings' --key socksProxy "socks://127.0.0.1 $PORT"
-    "$kw" --file kioslaverc --group 'Proxy Settings' --key NoProxyFor \
-      'localhost,127.0.0.0/8,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16'
+    "$kw" --file kioslaverc --group 'Proxy Settings' --key NoProxyFor "$kde_ignore"
     dbus-send --type=signal /KIO/Scheduler org.kde.KIO.Scheduler.reparseSlaveConfiguration string:'' 2>/dev/null || true
     ok "KDE sistem proxy'si → SOCKS5 127.0.0.1:$PORT"; done=1
   fi
@@ -323,7 +332,9 @@ mac_services() { networksetup -listallnetworkservices | tail -n +2 | grep -v '^\
 set_proxy_macos() {
   info "Yönetici şifresi istenebilir"
   mkdir -p "$CONF_DIR"
-  local svc cur
+  local svc cur d
+  local bypass=(localhost 127.0.0.1 '*.local' 169.254/16 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10)
+  for d in "${BYPASS_DOMAINS[@]}"; do bypass+=("$d" "*.$d"); done
   if [ "$DO_BACKUP" = 1 ] && [ ! -f "$CONF_DIR/mac-bypass.bak" ]; then
     while IFS= read -r svc; do
       [ -n "$svc" ] || continue
@@ -335,8 +346,7 @@ set_proxy_macos() {
   while IFS= read -r svc; do
     [ -n "$svc" ] || continue
     sudo networksetup -setsocksfirewallproxy "$svc" 127.0.0.1 "$PORT"
-    sudo networksetup -setproxybypassdomains "$svc" localhost 127.0.0.1 '*.local' 169.254/16 \
-      10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10
+    sudo networksetup -setproxybypassdomains "$svc" "${bypass[@]}"
     sudo networksetup -setsocksfirewallproxystate "$svc" on
     ok "[$svc] → SOCKS5 127.0.0.1:$PORT"
   done < <(mac_services)
