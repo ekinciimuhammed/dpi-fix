@@ -32,6 +32,11 @@ $VerFile = Join-Path $Dir 'byedpi-version'
 $PortFile = Join-Path $Dir 'port'
 $PortTries = 20
 
+# Proxy'ye hiç uğramadan doğrudan açılacak alan adları (alt alan adları dahil).
+# Bu sunucular byedpi'nin bölünmüş TLS paketini reddediyor ("illegal parameter"):
+#   hacettepe.edu.tr → BİLSİS, posta (web mail) ve diğer tüm Hacettepe siteleri
+$BypassDomains = @('hacettepe.edu.tr')
+
 # Port: -Port parametresi > daha önce kaydedilen > 1080
 if (-not $PSBoundParameters.ContainsKey('Port') -and (Test-Path $PortFile)) {
   $saved = 0
@@ -173,7 +178,8 @@ function Set-SystemProxy {
   }
   $bypass = @('<local>', 'localhost', '127.*', '10.*', '192.168.*', '169.254.*') +
             (16..31  | ForEach-Object { "172.$_.*" }) +
-            (64..127 | ForEach-Object { "100.$_.*" })
+            (64..127 | ForEach-Object { "100.$_.*" }) +
+            ($BypassDomains | ForEach-Object { $_; "*.$_" })
   Set-ItemProperty -Path $InetKey -Name ProxyEnable   -Value 1 -Type DWord
   Set-ItemProperty -Path $InetKey -Name ProxyServer   -Value "socks=127.0.0.1:$Port"
   Set-ItemProperty -Path $InetKey -Name ProxyOverride -Value ($bypass -join ';')
