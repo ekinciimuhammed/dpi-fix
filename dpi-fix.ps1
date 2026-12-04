@@ -28,12 +28,12 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $Dir     = Join-Path $env:LOCALAPPDATA 'dpi-fix'
 $Exe     = Join-Path $Dir 'ciadpi.exe'
 $Backup  = Join-Path $Dir 'proxy-backup.json'
-$VerFile = Join-Path $Dir 'byedpi-version'
 $PortFile = Join-Path $Dir 'port'
 $PortTries = 20
 
 # Port: -Port parametresi > daha önce kaydedilen > 1080
-if (-not $PSBoundParameters.ContainsKey('Port') -and (Test-Path $PortFile)) {
+$PortGiven = $PSBoundParameters.ContainsKey('Port')
+if (-not $PortGiven -and (Test-Path $PortFile)) {
   $saved = 0
   if ([int]::TryParse((Get-Content $PortFile -Raw).Trim(), [ref]$saved)) { $Port = $saved }
 }
@@ -98,7 +98,10 @@ function Wait-ProxyPort {
   return $false
 }
 
-function Get-CiArgs { "-i 127.0.0.1 -p $script:Port $Strategy" }
+# Site bölünmüş TLS kaydını reddederse (ör. bazı üniversite/kamu siteleri "illegal
+# parameter" hatası döner) ciadpi o bağlantıyı otomatik olarak dokunmadan yeniden kurar.
+$Fallback = '-A ssl_err'
+function Get-CiArgs { "-i 127.0.0.1 -p $script:Port $Strategy $Fallback" }
 
 # Port doluysa birer artırarak sıradaki boş portu bul ve kaydet.
 function Select-Port {
@@ -138,11 +141,6 @@ public static extern bool InternetSetOption(System.IntPtr h, int o, System.IntPt
 
 # ---------------------------------------------------------------- adımlar
 function Install-Binary {
-  # Aynı sürüm zaten kuruluysa tekrar indirme
-  if ((Test-Path $Exe) -and (Test-Path $VerFile) -and ((Get-Content $VerFile -Raw).Trim() -eq $Version)) {
-    Ok "byedpi $Version zaten kurulu, indirme atlandı → $Exe"
-    return
-  }
   $arch = if ([Environment]::Is64BitOperatingSystem) { 'x86_64' } else { 'i686' }
   $num  = $Version -replace '^v0\.', ''
   $url  = "https://github.com/hufrea/byedpi/releases/download/$Version/byedpi-$num-$arch-w64.zip"
@@ -155,7 +153,6 @@ function Install-Binary {
     $f = Get-ChildItem -Path $tmp -Recurse -Filter 'ciadpi*.exe' | Select-Object -First 1
     if (-not $f) { throw 'Arşivde ciadpi.exe bulunamadı.' }
     Copy-Item $f.FullName $Exe -Force
-    Set-Content -Path $VerFile -Value $Version -Encoding ASCII
     Ok "Kuruldu → $Exe"
   }
   finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
@@ -294,17 +291,44 @@ function Show-Menu {
   }
 }
 
+# ---------------------------------------------------------------- kaldırma / sıfırlama
+function Test-Installed {
+  (Test-Path $Dir) -or [bool](Get-ItemProperty -Path $RunKey -ErrorAction SilentlyContinue).'dpi-fix'
+}
+function Remove-Autostart {
+  Remove-ItemProperty -Path $RunKey -Name 'dpi-fix' -ErrorAction SilentlyContinue
+  Stop-Ciadpi
+  Ok 'Otomatik başlatma kaldırıldı'
+}
+function Remove-Files {
+  Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
+  Ok 'Dosyalar silindi'
+}
+
+# Tekrar kurulumda eski kurulum tamamen kaldırılır (proxy yedekten geri yüklenir,
+# otomatik başlatma ve dosyalar silinir), sonra her şey sıfırdan kurulur.
+function Reset-Previous {
+  if (-not (Test-Installed)) { Ok 'Önceki kurulum yok'; return }
+  Restore-SystemProxy
+  Remove-Autostart
+  Remove-Files
+  if (-not $PortGiven) { $script:Port = 1080 }
+  Ok 'Eski kurulum kaldırıldı, sıfırdan kurulacak'
+}
+
 # ---------------------------------------------------------------- komutlar
 function Invoke-Install {
   Show-Banner
-  $script:Total = 5
+  $script:Total = 6
   Info "Strateji: $Strategy"
+
+  Step 'Eski kurulum sıfırlanıyor'
+  Reset-Previous
 
   Step 'Yedek'
   Request-Backup
 
-  Step 'byedpi kuruluyor'
-  Stop-Ciadpi
+  Step 'byedpi indiriliyor'
   Install-Binary
 
   Step 'Arka plan servisi'
@@ -338,12 +362,9 @@ function Invoke-Uninstall {
   Step "Sistem proxy'si geri alınıyor"
   Restore-SystemProxy
   Step 'Servis kaldırılıyor'
-  Remove-ItemProperty -Path $RunKey -Name 'dpi-fix' -ErrorAction SilentlyContinue
-  Stop-Ciadpi
-  Ok 'Otomatik başlatma kaldırıldı'
+  Remove-Autostart
   Step 'Dosyalar siliniyor'
-  Remove-Item -Path $Dir -Recurse -Force -ErrorAction SilentlyContinue
-  Ok 'Silindi'
+  Remove-Files
   Write-Host ''
   Write-Host ' ✓ Kaldırıldı, her şey eski haline döndü.' -ForegroundColor Green
   Write-Host ''

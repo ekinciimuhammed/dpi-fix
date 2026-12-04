@@ -35,13 +35,13 @@ Cihazına uygun komutu terminale yapıştır, açılan menüden **1**'i seç. Bu
 **🐧 Ubuntu / Linux** &nbsp;·&nbsp; **🍎 macOS**
 
 ```bash
-cd ~ && (git clone https://github.com/ekinciimuhammed/dpi-fix.git || git -C dpi-fix pull) && cd dpi-fix && ./dpi-fix.sh
+cd ~ && rm -rf dpi-fix && git clone --depth 1 https://github.com/ekinciimuhammed/dpi-fix.git && cd dpi-fix && ./dpi-fix.sh
 ```
 
 **🪟 Windows** (PowerShell; git gerekmez)
 
 ```powershell
-cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip -UseBasicParsing -OutFile dpi-fix.zip; Expand-Archive dpi-fix.zip . -Force; cd dpi-fix-main; powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1
+cd ~; Remove-Item dpi-fix-main, dpi-fix.zip -Recurse -Force -ErrorAction SilentlyContinue; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip -UseBasicParsing -OutFile dpi-fix.zip; Expand-Archive dpi-fix.zip . -Force; cd dpi-fix-main; powershell -ExecutionPolicy Bypass -File .\dpi-fix.ps1
 ```
 
 > Windows'ta terminal istemiyorsan: [**ZIP'i indir**](https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip),
@@ -58,7 +58,9 @@ cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip
 - Kurulumda **mevcut ayarlarını yedeklemek isteyip istemediğin** sorulur. **2** ile
   tam olarak o haline dönersin.
 - Bilgisayar her açıldığında kendiliğinden çalışır, bir daha uğraşman gerekmez.
-- Güncellemek için aynı komutu tekrar çalıştırman yeterli.
+- **Tekrar kurmak / güncellemek:** aynı komutu tekrar çalıştır, menüden **1**'i seç.
+  Repo GitHub'dan baştan indirilir, eski kurulum sıfırlanır (proxy ayarın yedekten geri
+  yüklenir, servis ve dosyalar silinir) ve her şey sıfırdan kurulur.
 - Ubuntu'da `git` yoksa: `sudo apt install -y git` · macOS'ta ilk seferde
   "Command Line Tools" kurulum penceresi açılabilir, bitince komutu tekrarla.
 
@@ -67,21 +69,24 @@ cd ~; iwr https://github.com/ekinciimuhammed/dpi-fix/archive/refs/heads/main.zip
 ## 🖥️ Kurulum böyle görünür
 
 ```
- [1/5] Yedek
+ [1/6] Eski kurulum sıfırlanıyor
+   ✓ Önceki kurulum yok
+
+ [2/6] Yedek
    ? Mevcut proxy ayarlarını yedekleyeyim mi? (geri dönerken bunlar yüklenir) [E/h] e
    ✓ Yedek alınacak → ~/.config/dpi-fix
 
- [2/5] byedpi kuruluyor
+ [3/6] byedpi indiriliyor
    ✓ Kuruldu → ~/.local/bin/ciadpi
 
- [3/5] Arka plan servisi
+ [4/6] Arka plan servisi
    ✓ systemd servisi kuruldu (dpi-fix.service, açılışta başlar)
    ✓ ciadpi çalışıyor → 127.0.0.1:1080
 
- [4/5] Sistem proxy'si
+ [5/6] Sistem proxy'si
    ✓ GNOME sistem proxy'si → SOCKS5 127.0.0.1:1080
 
- [5/5] Hız testi
+ [6/6] Hız testi
                 proxysiz      dpi-fix
    Netflix        3.9  →     368.0 Mbit/s  ×94  ████████████████████████
    YouTube        9.1  →      20.4 Mbit/s  ×2   █
@@ -195,6 +200,9 @@ powershell -ExecutionPolicy Bypass -File dpi-fix.ps1 install -Strategy "--fake -
 - **Kapsam:** Sistem proxy ayarını dinleyen her şey (Chrome, Edge, Firefox, Safari,
   çoğu masaüstü uygulaması) dpi-fix'ten geçer. Bu ayarı yok sayan programlar
   (bazı oyunlar, terminal araçları) etkilenmez.
+- **Bölünmüş paketi kabul etmeyen siteler:** Bazı siteler (ör. üniversite
+  öğrenci sistemleri, kamu siteleri) ikiye bölünmüş ilk paketi reddeder. dpi-fix bunu
+  fark edip o siteye otomatik olarak normal bağlanır (`-A ssl_err`); ayar gerekmez.
 - **Port:** Varsayılan `1080`. Doluysa sıradaki boş port (`1081`, `1082`…) otomatik
   seçilir ve hatırlanır; hangisinin kullanıldığını `status` gösterir.
 - **Firefox:** *Ayarlar → Ağ Ayarları* bölümünde "Sistem proxy ayarlarını kullan"

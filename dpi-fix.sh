@@ -20,7 +20,6 @@ read -r -a STRAT <<<"$STRATEGY"
 BIN_DIR="$HOME/.local/bin"
 BIN="$BIN_DIR/ciadpi"
 CONF_DIR="$HOME/.config/dpi-fix"
-VER_FILE="$CONF_DIR/byedpi-version"
 PORT_FILE="$CONF_DIR/port"
 PORT_TRIES=20
 
@@ -29,10 +28,20 @@ if [ -n "${DPI_PORT:-}" ]; then PORT="$DPI_PORT"
 elif [ -f "$PORT_FILE" ]; then PORT="$(cat "$PORT_FILE")"
 else PORT=1080; fi
 case "$PORT" in ''|*[!0-9]*) PORT=1080 ;; esac
-build_args() { ARGS=(-i 127.0.0.1 -p "$PORT" "${STRAT[@]}"); }
+# Site bölünmüş TLS kaydını reddederse (ör. bazı üniversite/kamu siteleri "illegal
+# parameter" hatası döner) ciadpi o bağlantıyı otomatik olarak dokunmadan yeniden kurar.
+FALLBACK=(-A ssl_err)
+build_args() { ARGS=(-i 127.0.0.1 -p "$PORT" "${STRAT[@]}" "${FALLBACK[@]}"); }
 build_args
 OS="$(uname -s)"
 TMPD="$(mktemp -d)"
+
+# GNOME, sistem proxy'sini terminale ALL_PROXY=socks://127.0.0.1:1080 olarak da verir.
+# Bu bizim ciadpi'mizi gösterir: sıfırlamada ciadpi durunca indirmeler bozulmasın ve
+# "proxysiz" hız ölçümü gerçekten proxysiz olsun diye scriptin içinde yok sayılır.
+for v in ALL_PROXY all_proxy HTTPS_PROXY https_proxy HTTP_PROXY http_proxy; do
+  case "${!v:-}" in socks*://127.0.0.1:*|socks*://localhost:*) unset "$v" ;; esac
+done
 trap 'rm -rf "$TMPD"' EXIT
 
 SYSTEMD_UNIT="$HOME/.config/systemd/user/dpi-fix.service"
@@ -96,19 +105,6 @@ stop_ciadpi() {
   sleep 0.5
 }
 
-# Kendi servisimizi (dpi-fix.service / com.dpifix.ciadpi) düzgünce durdur; yoksa
-# systemd/launchd hemen yeniden başlatır ve port boşalmamış gibi görünür.
-# Portu başka bir program/servis kullanıyorsa ona dokunulmaz; pick_port sıradaki
-# boş portu seçer.
-stop_service() {
-  if [ "$OS" = Darwin ]; then
-    launchctl bootout "gui/$(id -u)" "$MAC_PLIST" 2>/dev/null || true
-  elif command -v systemctl >/dev/null 2>&1; then
-    systemctl --user stop dpi-fix.service 2>/dev/null || true
-  fi
-  stop_ciadpi
-}
-
 # Port doluysa birer artırarak sıradaki boş portu bul ve kaydet.
 pick_port() {
   local start="$PORT" p
@@ -127,18 +123,8 @@ pick_port() {
 }
 
 # ---------------------------------------------------------------- binary
-# Aynı sürüm zaten kuruluysa tekrar indirme/derleme yapma.
-binary_current() {
-  [ -x "$BIN" ] && [ -f "$VER_FILE" ] && [ "$(cat "$VER_FILE")" = "$VERSION" ]
-}
-
 install_binary() {
-  if binary_current; then
-    ok "byedpi $VERSION zaten kurulu, indirme atlandı → $BIN"
-    return 0
-  fi
   if [ "$OS" = Darwin ]; then install_binary_macos; else install_binary_linux; fi
-  mkdir -p "$CONF_DIR"; printf '%s\n' "$VERSION" >"$VER_FILE"
 }
 
 install_binary_linux() {
@@ -445,19 +431,40 @@ menu() {
   esac
 }
 
+# ---------------------------------------------------------------- kaldırma / sıfırlama
+installed() {
+  [ -e "$BIN" ] || [ -d "$CONF_DIR" ] || [ -f "$SYSTEMD_UNIT" ] || [ -f "$XDG_AUTOSTART" ] || [ -f "$MAC_PLIST" ]
+}
+restore_proxy()  { if [ "$OS" = Darwin ]; then restore_proxy_macos; else restore_proxy_linux; fi; }
+remove_service() { if [ "$OS" = Darwin ]; then remove_service_macos; else remove_service_linux; fi; stop_ciadpi; }
+remove_files()   { rm -f "$BIN"; rm -rf "$CONF_DIR"; ok "Dosyalar silindi"; }
+
+# Tekrar kurulumda eski kurulum tamamen kaldırılır (proxy yedekten geri yüklenir,
+# servis ve dosyalar silinir), sonra her şey sıfırdan kurulur.
+reset_previous() {
+  if ! installed; then ok "Önceki kurulum yok"; return 0; fi
+  restore_proxy
+  remove_service
+  remove_files
+  [ -n "${DPI_PORT:-}" ] || PORT=1080
+  ok "Eski kurulum kaldırıldı, sıfırdan kurulacak"
+}
+
 # ---------------------------------------------------------------- komutlar
 cmd_install() {
   need curl; need tar
   case "$OS" in Linux|Darwin) ;; *) die "Bu script Linux ve macOS içindir. Windows'ta DPI-FIX.cmd kullan." ;; esac
   banner
-  TOTAL=5
+  TOTAL=6
   info "Strateji: ${STRAT[*]}"
+
+  step "Eski kurulum sıfırlanıyor"
+  reset_previous
 
   step "Yedek"
   ask_backup
 
-  step "byedpi kuruluyor"
-  stop_service
+  step "byedpi indiriliyor"
   install_binary
 
   step "Arka plan servisi"
@@ -481,13 +488,11 @@ cmd_uninstall() {
   banner
   TOTAL=3
   step "Sistem proxy'si geri alınıyor"
-  if [ "$OS" = Darwin ]; then restore_proxy_macos; else restore_proxy_linux; fi
+  restore_proxy
   step "Servis kaldırılıyor"
-  if [ "$OS" = Darwin ]; then remove_service_macos; else remove_service_linux; fi
-  stop_ciadpi
+  remove_service
   step "Dosyalar siliniyor"
-  rm -f "$BIN"; rm -rf "$CONF_DIR"
-  ok "Silindi"
+  remove_files
   printf '\n %s✓ Kaldırıldı, her şey eski haline döndü.%s\n\n' "$GRN$BO" "$R"
 }
 
